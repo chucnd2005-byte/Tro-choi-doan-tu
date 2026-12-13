@@ -345,7 +345,7 @@ function renderSetupOptions() {
   if (whiteCount) parts.push('👻 <b>1</b> Mr. White');
   $('#composition').innerHTML = parts.join(' · ');
 
-  $('#pool-count').textContent = getWordPool().length;
+  $('#pool-count').textContent = `${countUnusedPairs()}/${getWordPool().length}`;
   renderSetupError();
 }
 
@@ -459,26 +459,39 @@ function deleteCustomPair(index) {
 }
 
 /**
- * Chọn ngẫu nhiên 1 cặp từ, ưu tiên những cặp chưa dùng gần đây.
- * Lịch sử được lưu trong LocalStorage để không lặp từ giữa các ván.
+ * Chọn ngẫu nhiên 1 cặp từ CHƯA TỪNG MỞ.
+ * App nhớ toàn bộ các cặp đã dùng (lưu trong LocalStorage, nên tải lại
+ * trang cũng không lặp). Chỉ khi đã chơi hết cả kho mới xáo lại từ đầu,
+ * và khi đó vẫn tránh cặp vừa chơi ở ván trước.
  */
 function pickWordPair() {
   const pool = getWordPool();
+  const poolKeys = new Set(pool.map(pairKey));
   let history = loadJSON(STORAGE_KEYS.history, []);
   if (!Array.isArray(history)) history = [];
+  // Bỏ các cặp không còn trong kho (vd. kho cũ, cặp tự thêm đã xóa)
+  history = history.filter((key) => poolKeys.has(key));
 
-  let candidates = pool.filter((p) => !history.includes(pairKey(p)));
+  const used = new Set(history);
+  let candidates = pool.filter((p) => !used.has(pairKey(p)));
   if (candidates.length === 0) {
-    candidates = pool; // đã dùng hết: bắt đầu lại
+    // Đã mở hết kho: bắt đầu vòng mới, tránh lặp ngay cặp vừa chơi
+    const last = history[history.length - 1];
     history = [];
+    candidates = pool.length > 1 ? pool.filter((p) => pairKey(p) !== last) : pool;
+    toast(`🎉 Đã chơi hết ${pool.length} cặp từ! Bắt đầu lại từ đầu.`);
   }
 
   const pair = randomItem(candidates);
   history.push(pairKey(pair));
-  // Chỉ nhớ tối đa (kho - 1) cặp, và không quá 40 cặp
-  const limit = Math.min(40, Math.max(0, pool.length - 1));
-  saveJSON(STORAGE_KEYS.history, limit > 0 ? history.slice(-limit) : []);
+  saveJSON(STORAGE_KEYS.history, history);
   return pair;
+}
+
+/** Số cặp từ trong kho chưa được mở */
+function countUnusedPairs() {
+  const history = new Set(loadJSON(STORAGE_KEYS.history, []));
+  return getWordPool().filter((p) => !history.has(pairKey(p))).length;
 }
 
 /* =====================================================================
